@@ -1,0 +1,62 @@
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from .schemas import AnalyzeRequest, ScenarioRequest, CompareRequest
+from .analyzer import analyze_repository
+from .git_ops import validate_repo, create_scenario, load_scenario, run_git, GitOperationError
+
+app = FastAPI(title="FORK//FUTURE API", version="0.1.0")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_credentials=False,
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type"],
+)
+
+@app.get("/api/health")
+def health():
+    return {"status": "ok", "version": "0.1.0"}
+
+@app.post("/api/analyze")
+def analyze(request: AnalyzeRequest):
+    try:
+        root = validate_repo(request.repo_path)
+        result = analyze_repository(str(root))
+        result["head"] = run_git(root, "rev-parse", "HEAD")
+        result["branch"] = run_git(root, "branch", "--show-current") or "detached"
+        return result
+    except (GitOperationError, OSError) as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+
+@app.post("/api/scenarios")
+def scenarios(request: ScenarioRequest):
+    try:
+        return create_scenario(request.repo_path, request.title, request.decision, request.base_ref)
+    except (GitOperationError, OSError) as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+
+@app.post("/api/compare")
+def compare(request: CompareRequest):
+    try:
+        root = validate_repo(request.repo_path)
+        scenario = load_scenario(request.scenario_id)
+        if str(root) != scenario["repository"]:
+            raise GitOperationError("Scenario belongs to a different repository")
+        baseline = analyze_repository(str(root))
+        alternate = analyze_repository(scenario["worktree"])
+        baseline_paths = {item["id"] for item in baseline["nodes"]}
+        alternate_paths = {item["id"] for item in alternate["nodes"]}
+        baseline_edges = {(item["source"], item["target"]) for item in baseline["edges"]}
+        alternate_edges = {(item["source"], item["target"]) for item in alternate["edges"]}
+        return {
+            "scenario": scenario,
+            "baseline": baseline["metrics"],
+            "alternate": alternate["metrics"],
+            "files_added": sorted(alternate_paths - baseline_paths),
+            "files_removed": sorted(baseline_paths - alternate_paths),
+            "dependencies_added": [list(edge) for edge in sorted(alternate_edges - baseline_edges)],
+            "dependencies_removed": [list(edge) for edge in sorted(baseline_edges - alternate_edges)],
+            "interpretation": "The scenario worktree is currently an unchanged copy. Differences will appear after a transformation is applied in a later milestone.",
+        }
+    except (GitOperationError, OSError) as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error

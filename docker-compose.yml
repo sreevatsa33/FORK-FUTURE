@@ -1,0 +1,24 @@
+services:
+  backend:
+    build: ./backend
+    ports:
+      - "8000:8000"
+    environment:
+      FORK_FUTURE_HOME: /data
+    volumes:
+      - fork_future_data:/data
+      - ${HOST_REPO_PATH:-.}:/workspace:rw
+  frontend:
+    image: node:22-alpine
+    working_dir: /app
+    command: sh -c "npm install && npm run dev -- --host 0.0.0.0"
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./frontend:/app
+    environment:
+      VITE_API_URL: http://localhost:8000
+    depends_on:
+      - backend
+volumes:
+  fork_future_data:

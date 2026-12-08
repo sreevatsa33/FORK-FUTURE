@@ -1,0 +1,105 @@
+# FORK//FUTURE
+
+Explore alternate histories of a codebase.
+
+FORK//FUTURE 0.1 reconstructs a repository's source-file dependency graph, creates an isolated Git worktree for an architectural hypothesis, and compares baseline and experimental snapshots.
+
+## What 0.1 does
+
+- Analyzes local Git repositories.
+- Discovers Python, JavaScript, TypeScript, Go, Rust, Java, Kotlin, C/C++, Ruby, PHP, C#, Swift, Scala and Bash source files.
+- Uses Tree-sitter grammars for syntax parsing and language-aware import patterns for dependency extraction.
+- Builds a directed internal dependency graph.
+- Reports source counts, lines, dependency density, connected components and fan-in/fan-out.
+- Creates a detached Git worktree for an alternate scenario.
+- Compares baseline and alternate snapshots and exports JSON.
+
+The scenario worktree is initially an unchanged copy. Version 0.1 does not claim to perform an architectural migration or predict its outcome. Dependency resolution is best-effort and language-specific; unresolved imports remain external/unresolved rather than being guessed as internal edges.
+
+## Requirements
+
+- macOS, Linux or Windows with WSL
+- Python 3.11+
+- Node.js 20+
+- Git
+
+## Local development
+
+### 1. Backend
+
+```bash
+cd backend
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+pip install -r requirements.txt
+uvicorn app.main:app --reload --port 8000
+```
+
+### 2. Frontend
+
+In another terminal, from the repository root:
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Open http://localhost:5173.
+
+### 3. Analyze a repository
+
+Enter an absolute local Git repository path in the application, for example `/Users/you/projects/my-app`.
+
+The backend needs filesystem access to that path. The frontend does not upload repository contents to a server.
+
+## Docker development
+
+The Docker backend sees the repository mounted at `/workspace`. Set `HOST_REPO_PATH` to the absolute path on your host, then enter `/workspace` in the app. The mount is writable because Git worktree metadata is stored in the original repository.
+
+```bash
+HOST_REPO_PATH=/absolute/path/to/repo docker compose up --build
+```
+
+The Docker setup is for local development, not a public multi-tenant deployment. Do not expose this API to the internet: it accepts local filesystem paths and invokes Git. A hosted deployment needs authenticated repository ingestion, isolated workers, strict path controls, resource limits and a separate execution sandbox.
+
+## API
+
+- `GET /api/health`
+- `POST /api/analyze` with `{ "repo_path": "/absolute/path/to/repo" }`
+- `POST /api/scenarios` with `{ "repo_path": "...", "title": "...", "decision": "..." }`
+- `POST /api/compare` with `{ "repo_path": "...", "scenario_id": "..." }`
+
+Interactive API docs: http://localhost:8000/docs
+
+## Data locations
+
+Scenario metadata and worktrees are stored under `~/.forkfuture/` by default. Override with `FORK_FUTURE_HOME`.
+
+To remove a scenario worktree, use Git from the original repository:
+
+```bash
+git -C /path/to/repository worktree remove /path/to/worktree
+```
+
+Then remove its scenario JSON record from `~/.forkfuture/scenarios/`.
+
+## Security notes
+
+- Only analyze repositories you trust.
+- The current analyzer reads source files but does not execute repository code.
+- Creating a scenario uses `git worktree add --detach` and does not change the original working tree.
+- The Docker Compose example mounts the selected host repository into the local development container. Treat the container as trusted because the Git worktree operation needs repository metadata write access.
+- Do not expose the development API publicly. Hosted mode requires a hardened worker architecture before launch.
+
+## Roadmap
+
+- 0.2: controlled transformations, explicit patch previews, changed-file and dependency diffs.
+- 0.3: historical architecture snapshots across commits and timeline navigation.
+- 0.4: impact analysis, test execution in isolated sandboxes and reproducible experiment manifests.
+- 0.5: hosted GitHub repository ingestion and authenticated workspaces.
+
+## License
+
+MIT. Add the standard MIT license text before publishing if you choose this license.
