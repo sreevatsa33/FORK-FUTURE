@@ -1,339 +1,313 @@
 import os
 import re
-from functools import lru_cache
+import threading
 from pathlib import Path
-from collections import defaultdict
-
-import networkx as nx
 from tree_sitter_language_pack import Pack
-
-from .config import IGNORED_DIRS, MAX_FILES, MAX_FILE_BYTES
-
-PACK = Pack.new()
+from .config import MAX_FILES, MAX_FILE_BYTES, IGNORED_DIRS
 
 LANGUAGES = {
     ".py": "python",
-    ".pyi": "python",
     ".js": "javascript",
     ".jsx": "javascript",
     ".mjs": "javascript",
     ".cjs": "javascript",
     ".ts": "typescript",
-    ".mts": "typescript",
-    ".cts": "typescript",
     ".tsx": "tsx",
-    ".go": "go",
-    ".rs": "rust",
-    ".java": "java",
-    ".kt": "kotlin",
-    ".kts": "kotlin",
-    ".c": "c",
-    ".h": "c",
-    ".cc": "cpp",
-    ".cpp": "cpp",
-    ".hpp": "cpp",
-    ".rb": "ruby",
-    ".php": "php",
-    ".cs": "c_sharp",
-    ".swift": "swift",
-    ".scala": "scala",
-    ".sh": "bash"
 }
 
 IMPORT_PATTERNS = {
     "python": [
-        r"^\s*from\s+([\w.]+)\s+import\b",
-        r"^\s*import\s+([\w.]+)"
+        re.compile(r"^\s*from\s+([.\w]+)\s+import\b", re.MULTILINE),
+        re.compile(r"^\s*import\s+([\w.]+)", re.MULTILINE),
     ],
     "javascript": [
-        r"\bimport\s+(?:[\w*{},\s]+\s+from\s+)?['\"]([^'\"]+)['\"]",
-        r"\bexport\s+[\w*{},\s]+\s+from\s+['\"]([^'\"]+)['\"]",
-        r"\brequire\s*\(\s*['\"]([^'\"]+)['\"]\s*\)"
+        re.compile(r"""(?:import|export)\s+(?:[\s\S]*?\s+from\s+)?["']([^"']+)["']"""),
+        re.compile(r"""require\(\s*["']([^"']+)["']\s*\)"""),
     ],
     "typescript": [
-        r"\bimport\s+(?:type\s+)?(?:[\w*{},\s]+\s+from\s+)?['\"]([^'\"]+)['\"]",
-        r"\bexport\s+[\w*{},\s]+\s+from\s+['\"]([^'\"]+)['\"]",
-        r"\brequire\s*\(\s*['\"]([^'\"]+)['\"]\s*\)"
+        re.compile(r"""(?:import|export)\s+(?:[\s\S]*?\s+from\s+)?["']([^"']+)["']"""),
+        re.compile(r"""require\(\s*["']([^"']+)["']\s*\)"""),
     ],
     "tsx": [
-        r"\bimport\s+(?:type\s+)?(?:[\w*{},\s]+\s+from\s+)?['\"]([^'\"]+)['\"]",
-        r"\bexport\s+[\w*{},\s]+\s+from\s+['\"]([^'\"]+)['\"]",
-        r"\brequire\s*\(\s*['\"]([^'\"]+)['\"]\s*\)"
+        re.compile(r"""(?:import|export)\s+(?:[\s\S]*?\s+from\s+)?["']([^"']+)["']"""),
+        re.compile(r"""require\(\s*["']([^"']+)["']\s*\)"""),
     ],
-    "go": [
-        r'\bimport\s+(?:\w+\s+)?"([^"]+)"'
-    ],
-    "rust": [
-        r"\buse\s+([\w:]+)",
-        r"\bmod\s+(\w+)\s*;"
-    ],
-    "java": [
-        r"^\s*import\s+(?:static\s+)?([\w.]+)"
-    ],
-    "kotlin": [
-        r"^\s*import\s+([\w.]+)"
-    ],
-    "c": [
-        r'^\s*#include\s*[<"]([^>"]+)[>"]'
-    ],
-    "cpp": [
-        r'^\s*#include\s*[<"]([^>"]+)[>"]'
-    ],
-    "ruby": [
-        r"\brequire\s*['\"]([^'\"]+)['\"]"
-    ],
-    "php": [
-        r"\b(?:require|include)(?:_once)?\s*\(?\s*['\"]([^'\"]+)['\"]"
-    ],
-    "c_sharp": [
-        r"^\s*using\s+([\w.]+)\s*;"
-    ],
-    "swift": [
-        r"^\s*import\s+([\w.]+)"
-    ],
-    "scala": [
-        r"^\s*import\s+([\w.]+)"
-    ],
-    "bash": [
-        r"^\s*source\s+['\"]?([^'\"\s]+)"
-    ]
 }
 
-
-@lru_cache(maxsize=None)
-def get_language_parser(language: str):
-    return PACK.parser(language)
+EXTENSIONS = [".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs"]
+_thread_state = threading.local()
 
 
-def discover_files(root: Path) -> list[Path]:
-    found = []
+def get_language_parser(language):
+    if not hasattr(_thread_state, "pack"):
+        _thread_state.pack = Pack.new()
+        _thread_state.parsers = {}
 
-    for current, dirs, files in os.walk(root):
-        dirs[:] = [directory for directory in dirs if directory not in IGNORED_DIRS]
+    if language not in _thread_state.parsers:
+        _thread_state.parsers[language] = _thread_state.pack.parser(language)
 
-        for name in files:
-            path = Path(current) / name
+    return _thread_state.parsers[language]
+
+
+def discover_files(root):
+    files = []
+    truncated = False
+
+    for current, directories, filenames in os.walk(root):
+        directories[:] = sorted(
+            directory for directory in directories
+            if directory not in IGNORED_DIRS
+        )
+
+        for filename in sorted(filenames):
+            path = Path(current) / filename
 
             if path.suffix.lower() not in LANGUAGES:
                 continue
 
             try:
-                if path.stat().st_size <= MAX_FILE_BYTES:
-                    found.append(path)
+                if path.stat().st_size > MAX_FILE_BYTES:
+                    continue
             except OSError:
                 continue
 
-            if len(found) >= MAX_FILES:
-                return found
+            files.append(path)
 
-    return found
+            if len(files) >= MAX_FILES:
+                truncated = True
+                return files, truncated
+
+    return files, truncated
 
 
-def parse_file(path: Path, root: Path) -> dict:
-    relative = path.relative_to(root).as_posix()
-    language = LANGUAGES[path.suffix.lower()]
-
-    try:
-        source = path.read_bytes()
-        text = source.decode("utf-8", errors="replace")
-    except OSError:
-        return {
-            "path": relative,
-            "language": language,
-            "imports": [],
-            "lines": 0,
-            "parse_ok": False
-        }
-
-    parse_ok = False
-
-    try:
-        parser = get_language_parser(language)
-        tree = parser.parse(source)
-        parse_ok = tree is not None and not tree.root_node.has_error
-    except Exception:
-        parse_ok = False
-
-    imports = []
+def extract_imports(content, language):
     patterns = IMPORT_PATTERNS.get(language, [])
+    imports = []
 
     for pattern in patterns:
-        for match in re.finditer(pattern, text, flags=re.MULTILINE):
-            value = next((group for group in match.groups() if group), None)
+        imports.extend(pattern.findall(content))
 
-            if value and value not in imports:
-                imports.append(value)
-
-    return {
-        "path": relative,
-        "language": language,
-        "imports": imports,
-        "lines": len(text.splitlines()),
-        "parse_ok": parse_ok
-    }
+    return list(dict.fromkeys(imports))
 
 
-def resolve_import(source_file: str, imported: str, language: str, known: set[str]) -> str | None:
-    if language in {"javascript", "typescript", "tsx"} and imported.startswith("."):
-        base = Path(source_file).parent / imported
+def parse_file(path, root):
+    language = LANGUAGES[path.suffix.lower()]
+    relative_path = path.relative_to(root).as_posix()
 
-        candidates = [base.as_posix()]
-        candidates.extend(
-            base.as_posix() + extension
-            for extension in [".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs"]
-        )
-        candidates.extend(
-            (base / ("index" + extension)).as_posix()
-            for extension in [".js", ".jsx", ".ts", ".tsx", ".mjs"]
-        )
+    try:
+        raw = path.read_bytes()
+        content = raw.decode("utf-8", errors="replace")
+        lines = len(content.splitlines())
 
-        return next((candidate for candidate in candidates if candidate in known), None)
+        try:
+            parser = get_language_parser(language)
+            tree = parser.parse(raw)
+            syntax_valid = not tree.root_node.has_error
+        except Exception:
+            syntax_valid = False
 
-    if language == "python" and not imported.startswith("."):
-        dotted = imported.replace(".", "/")
-        candidates = [
-            dotted + ".py",
-            dotted + "/__init__.py"
-        ]
+        imports = extract_imports(content, language)
 
-        source_parent = Path(source_file).parent
-        candidates.extend(
-            (source_parent / item).as_posix()
-            for item in list(candidates)
-        )
+        return {
+            "id": relative_path,
+            "label": path.name,
+            "path": relative_path,
+            "language": language,
+            "lines": lines,
+            "size": len(raw),
+            "imports": imports,
+            "syntax_valid": syntax_valid,
+        }
+    except OSError:
+        return None
 
-        return next((candidate for candidate in candidates if candidate in known), None)
 
-    if language == "go":
-        tail = imported.rstrip("/").split("/")[-1]
-        return next(
-            (item for item in known if Path(item).parent.name == tail),
-            None
-        )
+def resolve_import(import_name, source_path, root, language):
+    candidates = []
 
-    if language == "rust":
-        module = imported.split("::")[0]
+    if language == "python":
+        if import_name.startswith("."):
+            level = len(import_name) - len(import_name.lstrip("."))
+            module = import_name[level:]
+            base = source_path.parent
 
-        candidates = [
-            f"{module}.rs",
-            f"{module}/mod.rs",
-            (Path(source_file).parent / f"{module}.rs").as_posix()
-        ]
+            for _ in range(max(0, level - 1)):
+                base = base.parent
 
-        return next((candidate for candidate in candidates if candidate in known), None)
+            candidates.append(base / module.replace(".", "/"))
+        else:
+            candidates.append(root / import_name.replace(".", "/"))
+    elif import_name.startswith("."):
+        candidates.append(source_path.parent / import_name)
+
+    for candidate in candidates:
+        possible = [candidate]
+
+        if candidate.suffix:
+            possible.extend([
+                candidate.parent / f"{candidate.stem}{extension}"
+                for extension in EXTENSIONS
+            ])
+        else:
+            possible.extend(
+                candidate.with_suffix(extension)
+                for extension in EXTENSIONS
+            )
+            possible.extend(
+                candidate / f"index{extension}"
+                for extension in EXTENSIONS
+            )
+            possible.append(candidate / "__init__.py")
+
+        for option in possible:
+            try:
+                relative = option.resolve().relative_to(root.resolve()).as_posix()
+            except (ValueError, OSError):
+                continue
+
+            if option.is_file():
+                return relative
 
     return None
 
 
-def analyze_repository(repo_path: str) -> dict:
+def count_components(node_ids, edges):
+    parent = {node_id: node_id for node_id in node_ids}
+
+    def find(node):
+        while parent[node] != node:
+            parent[node] = parent[parent[node]]
+            node = parent[node]
+        return node
+
+    def union(first, second):
+        root_first = find(first)
+        root_second = find(second)
+
+        if root_first != root_second:
+            parent[root_second] = root_first
+
+    for edge in edges:
+        union(edge["source"], edge["target"])
+
+    return len({find(node_id) for node_id in node_ids})
+
+
+def analyze_repository(repo_path):
     root = Path(repo_path).expanduser().resolve()
 
-    if not root.exists() or not root.is_dir():
-        raise ValueError(f"Repository directory does not exist: {root}")
+    if not root.is_dir():
+        raise ValueError(f"Repository path is not a directory: {root}")
 
-    files = discover_files(root)
-    records = [parse_file(path, root) for path in files]
-    known = {record["path"] for record in records}
+    paths, truncated = discover_files(root)
+    records = []
 
-    graph = nx.DiGraph()
+    for path in paths:
+        record = parse_file(path, root)
+
+        if record:
+            records.append(record)
+
+    node_ids = {record["id"] for record in records}
+    nodes_by_id = {record["id"]: record for record in records}
+
+    edges = []
+    external_imports = 0
+    fan_in = {node_id: 0 for node_id in node_ids}
+    fan_out = {node_id: 0 for node_id in node_ids}
+    seen_edges = set()
 
     for record in records:
-        graph.add_node(
-            record["path"],
-            language=record["language"],
-            lines=record["lines"],
-            parse_ok=record["parse_ok"]
-        )
+        source = record["id"]
+        source_path = root / source
+        language = record["language"]
 
-    external = defaultdict(int)
-
-    for record in records:
-        for imported in record["imports"]:
+        for import_name in record["imports"]:
             target = resolve_import(
-                record["path"],
-                imported,
-                record["language"],
-                known
+                import_name,
+                source_path,
+                root,
+                language,
             )
 
-            if target and target != record["path"]:
-                graph.add_edge(
-                    record["path"],
-                    target,
-                    import_name=imported
-                )
-            elif not imported.startswith((".", "/")):
-                external[imported] += 1
+            if target is None or target not in node_ids:
+                external_imports += 1
+                continue
+
+            edge_key = (source, target, import_name)
+
+            if edge_key in seen_edges:
+                continue
+
+            seen_edges.add(edge_key)
+
+            edges.append({
+                "source": source,
+                "target": target,
+                "import_name": import_name,
+            })
+
+            fan_out[source] += 1
+            fan_in[target] += 1
 
     nodes = []
 
-    for path, data in graph.nodes(data=True):
+    for node_id, record in nodes_by_id.items():
         nodes.append({
-            "id": path,
-            "label": Path(path).name,
-            **data,
-            "fan_in": graph.in_degree(path),
-            "fan_out": graph.out_degree(path)
+            "id": node_id,
+            "label": record["label"],
+            "language": record["language"],
+            "lines": record["lines"],
+            "fan_in": fan_in[node_id],
+            "fan_out": fan_out[node_id],
         })
 
-    edges = [
-        {
-            "source": source,
-            "target": target,
-            **data
-        }
-        for source, target, data in graph.edges(data=True)
-    ]
+    nodes.sort(key=lambda item: item["id"])
+    edges.sort(key=lambda item: (item["source"], item["target"], item["import_name"]))
 
-    language_counts = defaultdict(int)
+    language_counts = {}
 
     for record in records:
-        language_counts[record["language"]] += 1
+        language = record["language"]
+        language_counts[language] = language_counts.get(language, 0) + 1
 
-    component_count = (
-        nx.number_weakly_connected_components(graph)
-        if graph.number_of_nodes()
-        else 0
+    unique_relationships = {
+        (edge["source"], edge["target"])
+        for edge in edges
+    }
+
+    file_count = len(nodes)
+    dependency_count = len(edges)
+    total_lines = sum(record["lines"] for record in records)
+
+    possible_dependencies = file_count * (file_count - 1)
+    dependency_density = (
+        len(unique_relationships) / possible_dependencies
+        if possible_dependencies > 0
+        else 0.0
     )
 
-    possible_edges = graph.number_of_nodes() * max(graph.number_of_nodes() - 1, 1)
-
-    metrics = {
-        "files": graph.number_of_nodes(),
-        "internal_dependencies": graph.number_of_edges(),
-        "external_imports": sum(external.values()),
-        "weakly_connected_components": component_count,
-        "dependency_density": round(
-            graph.number_of_edges() / possible_edges,
-            5
-        ) if possible_edges else 0,
-        "total_lines": sum(record["lines"] for record in records),
-        "languages": dict(
-            sorted(
-                language_counts.items(),
-                key=lambda item: (-item[1], item[0])
-            )
-        ),
-        "top_fan_out": sorted(
-            nodes,
-            key=lambda item: item["fan_out"],
-            reverse=True
-        )[:10],
-        "top_external_imports": sorted(
-            [
-                {"name": name, "count": count}
-                for name, count in external.items()
-            ],
-            key=lambda item: item["count"],
-            reverse=True
-        )[:20]
-    }
+    top_fan_out = sorted(
+        [
+            {"id": node_id, "fan_out": count}
+            for node_id, count in fan_out.items()
+        ],
+        key=lambda item: (-item["fan_out"], item["id"]),
+    )[:5]
 
     return {
         "root": str(root),
         "nodes": nodes,
         "edges": edges,
-        "metrics": metrics,
-        "files": records,
-        "truncated": len(files) >= MAX_FILES
+        "metrics": {
+            "files": file_count,
+            "internal_dependencies": dependency_count,
+            "external_imports": external_imports,
+            "weakly_connected_components": count_components(node_ids, edges),
+            "dependency_density": dependency_density,
+            "total_lines": total_lines,
+            "languages": language_counts,
+            "top_fan_out": top_fan_out,
+        },
+        "truncated": truncated,
     }
