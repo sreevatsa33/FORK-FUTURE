@@ -10,5 +10,6 @@ MAX_FILE_BYTES = int(os.getenv("FORK_FUTURE_MAX_FILE_BYTES", "1000000"))
 IGNORED_DIRS = {
     ".git", ".hg", ".svn", "node_modules", "vendor", "dist", "build",
     ".next", ".nuxt", ".venv", "venv", "__pycache__", ".mypy_cache",
-    ".pytest_cache", "coverage", "target", "Pods", ".idea", ".vscode"
+    ".pytest_cache", "coverage", "target", "Pods", ".idea", ".vscode",
+    "_forkfuture_static",
 }

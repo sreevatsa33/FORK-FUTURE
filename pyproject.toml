@@ -1,0 +1,51 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fork-future"
+version = "2.0.0"
+description = "Local-first architecture exploration and counterfactual engineering"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = [
+  "fastapi>=0.115,<1",
+  "uvicorn[standard]>=0.30,<1",
+  "pydantic>=2.8,<3",
+  "networkx>=3.3,<4",
+  "tree-sitter-language-pack>=0.9",
+]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Environment :: Console",
+  "Framework :: FastAPI",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Software Development",
+]
+
+[project.scripts]
+fork-future = "fork_future.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/sreevatsa33/FORK-FUTURE"
+Repository = "https://github.com/sreevatsa33/FORK-FUTURE"
+Issues = "https://github.com/sreevatsa33/FORK-FUTURE/issues"
+
+[tool.setuptools]
+packages = ["fork_future"]
+package-dir = { fork_future = "backend/app" }
+include-package-data = false
+zip-safe = false
+
+[tool.setuptools.package-data]
+fork_future = [
+  "_forkfuture_static/index.html",
+  "_forkfuture_static/favicon.svg",
+  "_forkfuture_static/assets/*",
+]

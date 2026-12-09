@@ -1,6 +1,9 @@
 
+from pathlib import Path
+
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from .schemas import AnalyzeRequest, ScenarioRequest, CompareRequest, MoveModuleRequest, ImportRepositoryRequest, WhatIfRequest
 from .analyzer import analyze_repository
 from .transformations import move_module
@@ -189,3 +192,8 @@ def transform_move(scenario_id: str, request: MoveModuleRequest):
         }
     except (GitOperationError, OSError, ValueError) as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
+
+
+static_dir = Path(__file__).with_name("_forkfuture_static")
+if (static_dir / "index.html").is_file():
+    app.mount("/", StaticFiles(directory=static_dir, html=True), name="frontend")

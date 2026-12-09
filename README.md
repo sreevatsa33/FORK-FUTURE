@@ -18,15 +18,43 @@ FORK//FUTURE 2.0 reconstructs a repository's source-file dependency graph, impor
 - Previews and applies module moves with import rewrites.
 - Lists scenario timelines and reports likely impacted test files.
 - Provides a responsive workspace with architecture search, language filters, file-level dependency inspection and fullscreen graph comparisons.
+- Installs as a local-first Python CLI with a browser dashboard and machine-readable analysis commands.
 
 The scenario worktree is initially an unchanged copy. Local what-if analysis reports matching paths/imports and likely dependent files; it does not predict behavior or invent code changes. A move can be proposed when the hypothesis names an exact source and destination path. Transformations are limited to controlled module moves. Dependency resolution is best-effort and language-specific; unresolved imports remain external/unresolved rather than being guessed at internal edges.
 
-## Requirements
+## Run from a package
 
-- macOS, Linux or Windows with WSL
-- Python 3.11+
-- Node.js 20+
-- Git
+The package requires Python 3.11+ and Git. It does not require Node.js on the user's machine.
+
+Install [pipx](https://pipx.pypa.io/stable/installation/) using your OS package manager. On macOS, for example:
+
+```bash
+brew install pipx
+pipx ensurepath
+```
+
+Then install FORK//FUTURE from GitHub:
+
+```bash
+pipx install "git+https://github.com/sreevatsa33/FORK-FUTURE.git"
+cd /path/to/your/git-repository
+fork-future
+```
+
+The dashboard opens on `127.0.0.1:8000` and starts with the current repository selected. Stop it with `Ctrl+C`. To choose another repository or port:
+
+```bash
+fork-future serve --repo /path/to/repository --port 8010
+```
+
+For terminal and automation workflows, `analyze` and `what-if` emit JSON to stdout or a file:
+
+```bash
+fork-future analyze --repo . --output architecture.json
+fork-future what-if "Move src/auth.py to src/services/auth.py" --repo . --output impact.json
+```
+
+The Python package is prepared for installation from GitHub; it has not been published to PyPI yet. Node.js 20+ is only needed to develop or rebuild the frontend.
 
 ## Local development
 
@@ -113,4 +141,4 @@ Then remove its scenario JSON record from `~/.forkfuture/scenarios/`.
 
 ## License
 
-MIT. Add the standard MIT license text before publishing if you choose this license.
+MIT. See [LICENSE](./LICENSE).

@@ -18,11 +18,11 @@ type Comparison = { baseline: Analysis['metrics']; alternate: Analysis['metrics'
 type PatchPreview = { moved_from: string; moved_to: string; imports_updated: number; updated_files: string[]; warnings: string[]; patches: Array<{ path: string; change: string; diff: string }> }
 type WhatIfPlan = { hypothesis: string; evidence: Array<{ path: string; matched_terms: string[]; fan_in: number; fan_out: number }>; affected_files: string[]; likely_affected_tests: string[]; proposed_transformation: { type: 'move_module'; source_path: string; destination_path: string } | null; analysis_scope: string; limitations: string[] }
 
-const API = import.meta.env.VITE_API_URL || 'http://localhost:8000'
+const API = import.meta.env.VITE_API_URL || (import.meta.env.DEV ? 'http://localhost:8000' : '')
 
 export default function App() {
   const [theme, setTheme] = useState<'dark' | 'light'>('dark')
-  const [repoPath, setRepoPath] = useState('')
+  const [repoPath, setRepoPath] = useState(() => new URLSearchParams(window.location.search).get('repo_path') || '')
   const [analysis, setAnalysis] = useState<Analysis | null>(null)
   const [scenario, setScenario] = useState<Scenario | null>(null)
   const [comparison, setComparison] = useState<Comparison | null>(null)
