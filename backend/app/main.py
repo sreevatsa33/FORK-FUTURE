@@ -1,10 +1,13 @@
+
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from .schemas import AnalyzeRequest, ScenarioRequest, CompareRequest
+from .schemas import AnalyzeRequest, ScenarioRequest, CompareRequest, MoveModuleRequest
 from .analyzer import analyze_repository
+from .transformations import move_module
 from .git_ops import validate_repo, create_scenario, load_scenario, run_git, GitOperationError
 
-app = FastAPI(title="FORK//FUTURE API", version="0.1.0")
+app = FastAPI(title="FORK//FUTURE API", version="0.2.0")
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
@@ -13,9 +16,11 @@ app.add_middleware(
     allow_headers=["Content-Type"],
 )
 
+
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "version": "0.1.0"}
+    return {"status": "ok", "version": "0.2.0"}
+
 
 @app.post("/api/analyze")
 def analyze(request: AnalyzeRequest):
@@ -25,29 +30,40 @@ def analyze(request: AnalyzeRequest):
         result["head"] = run_git(root, "rev-parse", "HEAD")
         result["branch"] = run_git(root, "branch", "--show-current") or "detached"
         return result
-    except (GitOperationError, OSError) as error:
+    except (GitOperationError, OSError, ValueError) as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
+
 
 @app.post("/api/scenarios")
 def scenarios(request: ScenarioRequest):
     try:
-        return create_scenario(request.repo_path, request.title, request.decision, request.base_ref)
-    except (GitOperationError, OSError) as error:
+        return create_scenario(
+            request.repo_path,
+            request.title,
+            request.decision,
+            request.base_ref,
+        )
+    except (GitOperationError, OSError, ValueError) as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
+
 
 @app.post("/api/compare")
 def compare(request: CompareRequest):
     try:
         root = validate_repo(request.repo_path)
         scenario = load_scenario(request.scenario_id)
+
         if str(root) != scenario["repository"]:
             raise GitOperationError("Scenario belongs to a different repository")
+
         baseline = analyze_repository(str(root))
         alternate = analyze_repository(scenario["worktree"])
+
         baseline_paths = {item["id"] for item in baseline["nodes"]}
         alternate_paths = {item["id"] for item in alternate["nodes"]}
         baseline_edges = {(item["source"], item["target"]) for item in baseline["edges"]}
         alternate_edges = {(item["source"], item["target"]) for item in alternate["edges"]}
+
         return {
             "scenario": scenario,
             "baseline": baseline["metrics"],
@@ -56,7 +72,39 @@ def compare(request: CompareRequest):
             "files_removed": sorted(baseline_paths - alternate_paths),
             "dependencies_added": [list(edge) for edge in sorted(alternate_edges - baseline_edges)],
             "dependencies_removed": [list(edge) for edge in sorted(baseline_edges - alternate_edges)],
-            "interpretation": "The scenario worktree is currently an unchanged copy. Differences will appear after a transformation is applied in a later milestone.",
+            "interpretation": "Comparison of the original repository and the current scenario worktree.",
         }
-    except (GitOperationError, OSError) as error:
+    except (GitOperationError, OSError, ValueError) as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+
+
+@app.post("/api/scenarios/{scenario_id}/transform/move")
+def transform_move(scenario_id: str, request: MoveModuleRequest):
+    try:
+        root = validate_repo(request.repo_path)
+        scenario = load_scenario(scenario_id)
+
+        if str(root) != scenario["repository"]:
+            raise GitOperationError("Scenario belongs to a different repository")
+
+        result = move_module(
+            scenario["worktree"],
+            request.source_path,
+            request.destination_path,
+        )
+
+        scenario["status"] = "transformation-applied"
+        scenario["last_transformation"] = result
+        from .config import SCENARIO_DIR
+        import json
+
+        (SCENARIO_DIR / f"{scenario_id}.json").write_text(
+            json.dumps(scenario, indent=2)
+        )
+
+        return {
+            "scenario": scenario,
+            "result": result,
+        }
+    except (GitOperationError, OSError, ValueError) as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
