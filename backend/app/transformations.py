@@ -2,6 +2,7 @@
 import os
 import re
 import shutil
+import difflib
 from pathlib import Path
 from .config import IGNORED_DIRS
 
@@ -83,7 +84,7 @@ def module_name(root, path):
     return ".".join(relative.parts)
 
 
-def move_module(worktree, source_path, destination_path):
+def move_module(worktree, source_path, destination_path, dry_run=False):
     root = Path(worktree).resolve()
 
     if not root.is_dir():
@@ -178,6 +179,65 @@ def move_module(worktree, source_path, destination_path):
         if updated != content:
             changes[path] = updated
             updated_files.append(path.relative_to(root).as_posix())
+
+    if dry_run:
+        patches = []
+        source_relative = source.relative_to(root).as_posix()
+        destination_relative = destination.relative_to(root).as_posix()
+        source_content = source.read_text(encoding="utf-8")
+        patches.append({
+            "path": destination_relative,
+            "change": "added",
+            "diff": "\n".join(difflib.unified_diff(
+                [],
+                source_content.splitlines(),
+                fromfile="/dev/null",
+                tofile=f"b/{destination_relative}",
+                lineterm="",
+            )),
+        })
+        patches.append({
+            "path": source_relative,
+            "change": "removed",
+            "diff": "\n".join(difflib.unified_diff(
+                source_content.splitlines(),
+                [],
+                fromfile=f"a/{source_relative}",
+                tofile="/dev/null",
+                lineterm="",
+            )),
+        })
+
+        for original_path, updated_content in changes.items():
+            if original_path == source:
+                continue
+            original_content = original_path.read_text(encoding="utf-8")
+            relative = original_path.relative_to(root).as_posix()
+            patches.append({
+                "path": relative,
+                "change": "modified",
+                "diff": "\n".join(difflib.unified_diff(
+                    original_content.splitlines(),
+                    updated_content.splitlines(),
+                    fromfile=f"a/{relative}",
+                    tofile=f"b/{relative}",
+                    lineterm="",
+                )),
+            })
+
+        return {
+            "transformation": "move_module",
+            "moved_from": source_relative,
+            "moved_to": destination_relative,
+            "imports_updated": len(updated_files),
+            "updated_files": sorted(
+                path for path in updated_files
+                if path != source_relative
+            ),
+            "warnings": warnings,
+            "dry_run": True,
+            "patches": sorted(patches, key=lambda item: item["path"]),
+        }
 
     shutil.move(str(source), str(destination))
 

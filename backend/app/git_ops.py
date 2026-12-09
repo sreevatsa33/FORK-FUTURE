@@ -3,7 +3,7 @@ import re
 import subprocess
 import uuid
 from pathlib import Path
-from .config import DATA_DIR, WORKTREE_DIR, SCENARIO_DIR
+from .config import DATA_DIR, WORKTREE_DIR, SCENARIO_DIR, REPOSITORY_DIR
 
 class GitOperationError(Exception):
     pass
@@ -57,3 +57,55 @@ def load_scenario(scenario_id: str) -> dict:
     if not path.exists():
         raise GitOperationError("Scenario not found")
     return json.loads(path.read_text())
+
+
+def list_scenarios(repository: str | None = None) -> list[dict]:
+    SCENARIO_DIR.mkdir(parents=True, exist_ok=True)
+    records = []
+
+    for path in sorted(SCENARIO_DIR.glob("*.json"), reverse=True):
+        try:
+            record = json.loads(path.read_text())
+        except (OSError, json.JSONDecodeError):
+            continue
+
+        if repository is None or record.get("repository") == str(Path(repository).resolve()):
+            records.append(record)
+
+    return records
+
+
+def import_github_repository(repo_url: str, ref: str | None = None) -> dict:
+    url = repo_url.strip()
+    if not re.match(r"^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:\.git)?(?:/)?$", url):
+        raise GitOperationError("Only public https://github.com/owner/repository URLs are supported")
+    if url.endswith("/"):
+        url = url[:-1]
+    if not url.endswith(".git"):
+        url += ".git"
+
+    name = re.sub(r"\.git$", "", url.rsplit("/", 1)[-1])
+    owner = url.rsplit("/", 2)[-2]
+    REPOSITORY_DIR.mkdir(parents=True, exist_ok=True)
+    target = REPOSITORY_DIR / f"{owner}-{name}"
+
+    if target.exists():
+        run_git(target, "fetch", "--prune", "origin")
+        run_git(target, "checkout", "--force", ref or "origin/HEAD")
+    else:
+        command = ["git", "clone", "--depth", "1"]
+        if ref:
+            command.extend(["--branch", ref])
+        command.extend([url, str(target)])
+        result = subprocess.run(command, capture_output=True, text=True, timeout=120, check=False)
+        if result.returncode != 0:
+            raise GitOperationError(result.stderr.strip() or "Repository import failed")
+
+    root = validate_repo(str(target))
+    return {
+        "repository": str(root),
+        "source": url,
+        "name": f"{owner}/{name}",
+        "branch": run_git(root, "branch", "--show-current") or "detached",
+        "head": run_git(root, "rev-parse", "HEAD"),
+    }

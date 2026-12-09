@@ -2,9 +2,9 @@
 
 Explore alternate histories of a codebase.
 
-FORK//FUTURE 0.1 reconstructs a repository's source-file dependency graph, creates an isolated Git worktree for an architectural hypothesis, and compares baseline and experimental snapshots.
+FORK//FUTURE 2.0 reconstructs a repository's source-file dependency graph, imports public GitHub repositories locally, creates isolated Git worktrees, previews controlled transformations, and compares alternate snapshots.
 
-## What 0.1 does
+## What 2.0 does
 
 - Analyzes local Git repositories.
 - Discovers Python, JavaScript, TypeScript, Go, Rust, Java, Kotlin, C/C++, Ruby, PHP, C#, Swift, Scala and Bash source files.
@@ -13,8 +13,11 @@ FORK//FUTURE 0.1 reconstructs a repository's source-file dependency graph, creat
 - Reports source counts, lines, dependency density, connected components and fan-in/fan-out.
 - Creates a detached Git worktree for an alternate scenario.
 - Compares baseline and alternate snapshots and exports JSON.
+- Imports public GitHub repositories over HTTPS.
+- Previews and applies module moves with import rewrites.
+- Lists scenario timelines and reports likely impacted test files.
 
-The scenario worktree is initially an unchanged copy. Version 0.1 does not claim to perform an architectural migration or predict its outcome. Dependency resolution is best-effort and language-specific; unresolved imports remain external/unresolved rather than being guessed as internal edges.
+The scenario worktree is initially an unchanged copy. Transformations are limited to controlled module moves. Dependency resolution is best-effort and language-specific; unresolved imports remain external/unresolved rather than being guessed at internal edges.
 
 ## Requirements
 
@@ -68,8 +71,12 @@ The Docker setup is for local development, not a public multi-tenant deployment.
 
 - `GET /api/health`
 - `POST /api/analyze` with `{ "repo_path": "/absolute/path/to/repo" }`
+- `POST /api/repositories/import` with `{ "url": "https://github.com/owner/repository", "ref": null }`
+- `GET /api/scenarios?repo_path=...`
 - `POST /api/scenarios` with `{ "repo_path": "...", "title": "...", "decision": "..." }`
 - `POST /api/compare` with `{ "repo_path": "...", "scenario_id": "..." }`
+- `POST /api/scenarios/{scenario_id}/transform/move/preview`
+- `POST /api/scenarios/{scenario_id}/transform/move`
 
 Interactive API docs: http://localhost:8000/docs
 
@@ -93,12 +100,12 @@ Then remove its scenario JSON record from `~/.forkfuture/scenarios/`.
 - The Docker Compose example mounts the selected host repository into the local development container. Treat the container as trusted because the Git worktree operation needs repository metadata write access.
 - Do not expose the development API publicly. Hosted mode requires a hardened worker architecture before launch.
 
-## Roadmap
+## 2.0 scope
 
-- 0.2: controlled transformations, explicit patch previews, changed-file and dependency diffs.
-- 0.3: historical architecture snapshots across commits and timeline navigation.
-- 0.4: impact analysis, test execution in isolated sandboxes and reproducible experiment manifests.
-- 0.5: hosted GitHub repository ingestion and authenticated workspaces.
+- Local-only repository ingestion and scenario storage.
+- Controlled move-module transformations with explicit patch previews.
+- Scenario history and counterfactual comparison.
+- Test-file and dependency impact discovery. Test suites are not executed automatically.
 
 ## License
 
