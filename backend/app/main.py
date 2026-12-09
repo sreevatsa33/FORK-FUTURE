@@ -103,6 +103,14 @@ def compare(request: CompareRequest):
             "scenario": scenario,
             "baseline": baseline["metrics"],
             "alternate": alternate["metrics"],
+            "baseline_graph": {
+                "nodes": baseline["nodes"],
+                "edges": baseline["edges"],
+            },
+            "alternate_graph": {
+                "nodes": alternate["nodes"],
+                "edges": alternate["edges"],
+            },
             "files_added": sorted(alternate_paths - baseline_paths),
             "files_removed": sorted(baseline_paths - alternate_paths),
             "dependencies_added": [list(edge) for edge in sorted(alternate_edges - baseline_edges)],

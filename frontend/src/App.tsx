@@ -1,7 +1,7 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Background, Controls, MiniMap, ReactFlow, type Edge, type Node } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
-import { Activity, ArrowDownUp, GitBranch, GitFork, Moon, Network, Plus, Sun, Waypoints } from 'lucide-react'
+import { Activity, ArrowDownUp, GitBranch, GitFork, Maximize2, Minimize2, Moon, Network, Plus, Sun, Waypoints } from 'lucide-react'
 
 type Analysis = {
   root: string
@@ -14,7 +14,7 @@ type Analysis = {
 }
 
 type Scenario = { id: string; title: string; decision: string; base_commit: string; worktree: string; status: string; note: string }
-type Comparison = { baseline: Analysis['metrics']; alternate: Analysis['metrics']; files_added: string[]; files_removed: string[]; dependencies_added: string[][]; dependencies_removed: string[][]; impact: { changed_files: string[]; likely_affected_tests: string[]; test_discovery: string }; interpretation: string }
+type Comparison = { baseline: Analysis['metrics']; alternate: Analysis['metrics']; baseline_graph: { nodes: Analysis['nodes']; edges: Analysis['edges'] }; alternate_graph: { nodes: Analysis['nodes']; edges: Analysis['edges'] }; files_added: string[]; files_removed: string[]; dependencies_added: string[][]; dependencies_removed: string[][]; impact: { changed_files: string[]; likely_affected_tests: string[]; test_discovery: string }; interpretation: string }
 type PatchPreview = { moved_from: string; moved_to: string; imports_updated: number; updated_files: string[]; warnings: string[]; patches: Array<{ path: string; change: string; diff: string }> }
 
 const API = import.meta.env.VITE_API_URL || 'http://localhost:8000'
@@ -36,6 +36,23 @@ export default function App() {
   const [sourcePath, setSourcePath] = useState('')
   const [destinationPath, setDestinationPath] = useState('')
   const [patchPreview, setPatchPreview] = useState<PatchPreview | null>(null)
+  const [activeView, setActiveView] = useState<'lab' | 'timelines' | 'experiments'>('lab')
+  const [graphFullscreen, setGraphFullscreen] = useState(false)
+  const [timelineFullscreen, setTimelineFullscreen] = useState(false)
+  const graphPanelRef = useRef<HTMLElement>(null)
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setGraphFullscreen(false)
+        setTimelineFullscreen(false)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
+
+  const toggleGraphFullscreen = () => setGraphFullscreen(current => !current)
 
   const analyze = async () => {
     setBusy(true); setError(''); setComparison(null); setScenario(null)
@@ -101,6 +118,25 @@ export default function App() {
     finally { setBusy(false) }
   }
 
+  const openTimeline = async (item: Scenario) => {
+    setScenario(item)
+    setComparison(null)
+    setBusy(true)
+    setError('')
+    try {
+      const response = await fetch(`${API}/api/compare`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ repo_path: repoPath, scenario_id: item.id }),
+      })
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.detail || 'Comparison failed')
+      setComparison(data)
+      setNotice(`Timeline generated: ${item.title}`)
+    } catch (e) { setError(e instanceof Error ? e.message : 'Unexpected error') }
+    finally { setBusy(false) }
+  }
+
   const previewMove = async () => {
     if (!scenario || !sourcePath.trim() || !destinationPath.trim()) return
     setBusy(true); setError('')
@@ -150,6 +186,51 @@ export default function App() {
     return { nodes, edges }
   }, [analysis])
 
+  const timelineFlows = useMemo(() => {
+    if (!comparison) return null
+
+    const makeGraph = (
+      graph: Comparison['baseline_graph'],
+      kind: 'baseline' | 'alternate',
+    ) => {
+      const nodes: Node[] = graph.nodes.slice(0, 80).map((item, index) => {
+        const added = kind === 'alternate' && comparison.files_added.includes(item.id)
+        const removed = kind === 'baseline' && comparison.files_removed.includes(item.id)
+        return {
+          id: item.id,
+          position: { x: (index % 5) * 210, y: Math.floor(index / 5) * 118 },
+          data: { label: <div className="node-content"><span className="node-language">{item.language}</span><strong>{item.label}</strong><small>{item.fan_out} outgoing · {item.lines} lines</small></div> },
+          className: `file-node ${added ? 'node-added' : removed ? 'node-removed' : ''}`,
+        }
+      })
+
+      const addedEdges = new Set(comparison.dependencies_added.map(edge => `${edge[0]}→${edge[1]}`))
+      const removedEdges = new Set(comparison.dependencies_removed.map(edge => `${edge[0]}→${edge[1]}`))
+      const edges: Edge[] = graph.edges.map((edge, index) => {
+        const key = `${edge.source}→${edge.target}`
+        const highlighted = kind === 'alternate'
+          ? addedEdges.has(key)
+          : removedEdges.has(key)
+        return {
+          id: `${kind}-${index}`,
+          source: edge.source,
+          target: edge.target,
+          animated: highlighted,
+          style: highlighted
+            ? { stroke: kind === 'alternate' ? '#62d7c5' : '#e77c92', strokeWidth: 3 }
+            : { stroke: 'var(--edge)', strokeWidth: 1.5 },
+        }
+      })
+
+      return { nodes, edges }
+    }
+
+    return {
+      baseline: makeGraph(comparison.baseline_graph, 'baseline'),
+      alternate: makeGraph(comparison.alternate_graph, 'alternate'),
+    }
+  }, [comparison])
+
   const exportReport = useCallback(() => {
     if (!analysis) return
     const report = { product: 'FORK//FUTURE', version: '2.0.0', generated_at: new Date().toISOString(), analysis, scenario, comparison }
@@ -161,14 +242,15 @@ export default function App() {
     <aside className="sidebar">
       <div className="brand"><div className="brand-mark"><GitFork size={21} /></div><div><strong>FORK<span>//</span>FUTURE</strong><small>COUNTERFACTUAL ENGINEERING</small></div></div>
       <div className="side-label">WORKSPACE</div>
-      <div className="side-item active"><Network size={17} /> Architecture lab</div>
-      <div className="side-item"><GitBranch size={17} /> Timelines <span className="soon">0.2</span></div>
-      <div className="side-item"><Activity size={17} /> Experiments <span className="soon">0.2</span></div>
+      <button type="button" className={`side-item ${activeView === 'lab' ? 'active' : ''}`} onClick={() => setActiveView('lab')}><Network size={17} /> Architecture lab</button>
+      <button type="button" className={`side-item ${activeView === 'timelines' ? 'active' : ''}`} onClick={() => { setActiveView('timelines'); if (repoPath) void loadScenarios(repoPath) }}><GitBranch size={17} /> Timelines <span className="soon">{scenarios.length}</span></button>
+      <button type="button" className={`side-item ${activeView === 'experiments' ? 'active' : ''}`} onClick={() => { setActiveView('experiments'); if (repoPath) void loadScenarios(repoPath) }}><Activity size={17} /> Experiments <span className="soon">{scenarios.length}</span></button>
       <div className="sidebar-bottom"><div className="engine-status"><span /> LOCAL ENGINE <b>READY</b></div><small>FORK//FUTURE v2.0.0</small></div>
     </aside>
     <section className="main-area">
-      <header className="topbar"><div><span className="breadcrumb">WORKSPACE /</span> ARCHITECTURE LAB</div><div className="top-actions"><span className="local-pill">● LOCAL MODE</span><button className="icon-button" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} aria-label="Toggle theme">{theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}</button></div></header>
+      <header className="topbar"><div><span className="breadcrumb">WORKSPACE /</span> {activeView === 'lab' ? 'ARCHITECTURE LAB' : activeView === 'timelines' ? 'TIMELINES' : 'EXPERIMENTS'}</div><div className="top-actions"><span className="local-pill">● LOCAL MODE</span><button className="icon-button" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} aria-label="Toggle theme">{theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}</button></div></header>
       <div className="content">
+        {activeView === 'lab' && <>
         <section className="hero"><div><div className="eyebrow"><span /> EXPLORE ALTERNATE HISTORIES</div><h1>What if your codebase<br /><em>had taken another path?</em></h1><p>Reconstruct architecture. Explore decisions. Compare the futures your code could have taken.</p></div><div className="hero-symbol"><Waypoints size={76} strokeWidth={1} /></div></section>
         <section className="connect-panel panel">
           <div className="section-heading"><div><span className="step">01</span><div><h2>Connect a repository</h2><p>Use a local Git checkout or import a public GitHub repository.</p></div></div><span className="micro-tag">LOCAL ENGINE</span></div>
@@ -186,7 +268,7 @@ export default function App() {
             <Metric label="COMPONENTS" value={analysis.metrics.weakly_connected_components.toLocaleString()} hint="Weakly connected groups" />
           </section>
           {analysis.truncated && <div className="warning-banner">Analysis reached the configured file limit. Increase FORK_FUTURE_MAX_FILES to inspect larger repositories.</div>}
-          <section className="panel graph-panel"><div className="panel-title"><div><span className="step">02</span><div><h2>Architecture map</h2><p>Detected source files and resolved internal dependencies.</p></div></div><span className="micro-tag">{analysis.nodes.length} NODES · {analysis.edges.length} EDGES</span></div><div className="graph-canvas"><ReactFlow nodes={flow.nodes} edges={flow.edges} fitView minZoom={0.1} maxZoom={1.8} proOptions={{ hideAttribution: true }}><Background color="var(--grid)" gap={22} /><Controls /><MiniMap nodeColor="var(--minimap-node)" maskColor="var(--minimap-mask)" /></ReactFlow>{analysis.nodes.length === 0 && <div className="empty-graph">No supported source files found.</div>}</div><div className="graph-foot"><span>Dependency resolution is heuristic; review inferred edges.</span><span>Drag · Zoom · Explore</span></div></section>
+          <section ref={graphPanelRef} className={`panel graph-panel ${graphFullscreen ? 'graph-fullscreen' : ''}`}><div className="panel-title"><div><span className="step">02</span><div><h2>Architecture map</h2><p>Detected source files and resolved internal dependencies.</p></div></div><div className="graph-actions"><span className="micro-tag">{analysis.nodes.length} NODES · {analysis.edges.length} EDGES</span><button type="button" className="icon-button" onClick={toggleGraphFullscreen} aria-label={graphFullscreen ? 'Exit graph fullscreen' : 'Open graph fullscreen'}>{graphFullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</button></div></div><div className="graph-canvas"><ReactFlow nodes={flow.nodes} edges={flow.edges} fitView minZoom={0.1} maxZoom={1.8} proOptions={{ hideAttribution: true }}><Background color="var(--grid)" gap={22} /><Controls /><MiniMap nodeColor="var(--minimap-node)" maskColor="var(--minimap-mask)" /></ReactFlow>{analysis.nodes.length === 0 && <div className="empty-graph">No supported source files found.</div>}</div><div className="graph-foot"><span>Dependency resolution is heuristic; review inferred edges.</span><span>Drag · Zoom · Explore · Esc to close</span></div></section>
           <section className="scenario-grid"><div className="panel scenario-panel"><div className="panel-title"><div><span className="step">03</span><div><h2>Create an alternate future</h2><p>Describe an architectural decision to investigate.</p></div></div><Plus size={18} /></div><label>SCENARIO TITLE</label><input value={title} onChange={e => setTitle(e.target.value)} /><label>ARCHITECTURAL HYPOTHESIS</label><textarea value={decision} onChange={e => setDecision(e.target.value)} rows={4} /><button className="primary-button full" disabled={busy || !title.trim() || decision.trim().length < 10} onClick={createScenario}>Create isolated timeline <GitFork size={15} /></button><small className="field-note">Creates a detached Git worktree at the current HEAD. It does not modify your original repository.</small></div>
             <div className="panel compare-panel"><div className="panel-title"><div><span className="step">04</span><div><h2>Compare futures</h2><p>Inspect structural differences between realities.</p></div></div></div>{scenario ? <><div className="scenario-card"><span className="scenario-status">EXPERIMENT CREATED</span><strong>{scenario.title}</strong><small>{scenario.id} · {scenario.base_commit.slice(0, 9)}</small><p>{scenario.note}</p></div><button className="secondary-button full" disabled={busy} onClick={compare}>Compare architectures <ArrowDownUp size={15} /></button></> : <div className="locked-state"><GitFork size={28} /><strong>No alternate timeline yet</strong><span>Create a scenario to enable comparison.</span></div>}</div></section>
           {scenario && <section className="panel transform-panel">
@@ -207,6 +289,24 @@ export default function App() {
           {scenarios.length > 0 && <section className="panel history-panel"><div className="panel-title"><div><span className="step">05</span><div><h2>Timeline history</h2><p>Previously created alternate futures for this repository.</p></div></div></div><div className="history-list">{scenarios.map(item => <button key={item.id} className={scenario?.id === item.id ? 'history-item active' : 'history-item'} onClick={() => setScenario(item)}><span>{item.status}</span><strong>{item.title}</strong><small>{item.id} · {item.base_commit.slice(0, 9)}</small></button>)}</div></section>}
           {comparison && <section className="panel results-panel"><div className="panel-title"><div><span className="step">06</span><div><h2>Counterfactual report</h2><p>{comparison.interpretation}</p></div></div><button className="secondary-button" onClick={exportReport}>Export JSON</button></div><div className="comparison-table"><div></div><strong>BASELINE</strong><strong>ALTERNATE</strong>{(['files', 'internal_dependencies', 'external_imports', 'total_lines', 'weakly_connected_components'] as const).map(key => <div className="comparison-row" key={key}><span>{key.replace(/_/g, ' ')}</span><b>{comparison.baseline[key]}</b><b>{comparison.alternate[key]}</b></div>)}</div><div className="diff-columns"><div><strong>Files added</strong><span>{comparison.files_added.length}</span>{comparison.files_added.map(item => <code key={item}>{item}</code>)}</div><div><strong>Files removed</strong><span>{comparison.files_removed.length}</span>{comparison.files_removed.map(item => <code key={item}>{item}</code>)}</div></div><div className="impact-panel"><strong>Impact and test discovery</strong><span>{comparison.impact.test_discovery}</span><div className="diff-columns"><div><strong>Changed files</strong>{comparison.impact.changed_files.map(item => <code key={item}>{item}</code>)}</div><div><strong>Likely affected tests</strong>{comparison.impact.likely_affected_tests.length ? comparison.impact.likely_affected_tests.map(item => <code key={item}>{item}</code>) : <span>No test/spec paths detected</span>}</div></div></div></section>}
         </>}
+        </>}
+        {activeView === 'timelines' && <section className="workspace-view panel">
+          <div className="panel-title"><div><span className="step">T</span><div><h2>Timeline history</h2><p>Every alternate future created for the connected repository.</p></div></div><button type="button" className="secondary-button" onClick={() => setActiveView('lab')}>Open architecture lab</button></div>
+          {scenarios.length === 0 ? <div className="empty-view"><GitBranch size={30} /><strong>No timelines yet</strong><span>Create an isolated scenario in the architecture lab.</span></div> : <div className="timeline-list">{scenarios.map(item => <button type="button" key={item.id} className={`timeline-card ${scenario?.id === item.id ? 'active' : ''}`} onClick={() => void openTimeline(item)}><span className="timeline-status">{item.status}</span><strong>{item.title}</strong><p>{item.decision}</p><small>{item.base_commit.slice(0, 12)} · {item.id}</small></button>)}</div>}
+          {scenario && <div className="timeline-detail"><div><span>SELECTED TIMELINE</span><strong>{scenario.title}</strong><p>{scenario.decision}</p></div><button type="button" className="primary-button" disabled={busy} onClick={compare}>Compare with baseline <ArrowDownUp size={15} /></button></div>}
+          {comparison && timelineFlows && <section className={`timeline-graph-view ${timelineFullscreen ? 'timeline-fullscreen' : ''}`}>
+            <div className="timeline-graph-heading"><div><span className="eyebrow">PREDICTED STRUCTURE</span><h3>{scenario?.title || 'Alternate timeline'}</h3></div><div className="timeline-heading-actions"><div className="diff-legend"><span><i className="legend-added" /> Added</span><span><i className="legend-removed" /> Removed</span></div><button type="button" className="icon-button" onClick={() => setTimelineFullscreen(value => !value)} aria-label={timelineFullscreen ? 'Exit predicted timeline fullscreen' : 'Open predicted timeline fullscreen'}>{timelineFullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</button></div></div>
+            <div className="timeline-graphs">
+              <div className="timeline-graph panel"><div className="timeline-graph-label"><span>ORIGINAL TIMELINE</span><strong>{comparison.baseline.files} files · {comparison.baseline.internal_dependencies} dependencies</strong></div><div className="mini-graph"><ReactFlow nodes={timelineFlows.baseline.nodes} edges={timelineFlows.baseline.edges} fitView minZoom={0.1} maxZoom={1.5} proOptions={{ hideAttribution: true }}><Background color="var(--grid)" gap={18} /><Controls /><MiniMap nodeColor="var(--minimap-node)" maskColor="rgba(5,8,12,.55)" bgColor="var(--panel)" /></ReactFlow></div></div>
+              <div className="timeline-branch" aria-hidden="true"><GitBranch size={20} /><span>{comparison.files_added.length + comparison.files_removed.length} file shifts</span></div>
+              <div className="timeline-graph panel"><div className="timeline-graph-label alternate"><span>PREDICTED TIMELINE</span><strong>{comparison.alternate.files} files · {comparison.alternate.internal_dependencies} dependencies</strong></div><div className="mini-graph"><ReactFlow nodes={timelineFlows.alternate.nodes} edges={timelineFlows.alternate.edges} fitView minZoom={0.1} maxZoom={1.5} proOptions={{ hideAttribution: true }}><Background color="var(--grid)" gap={18} /><Controls /><MiniMap nodeColor="var(--minimap-node)" maskColor="rgba(5,8,12,.55)" bgColor="var(--panel)" /></ReactFlow></div></div>
+            </div>
+          </section>}
+        </section>}
+        {activeView === 'experiments' && <section className="workspace-view panel">
+          <div className="panel-title"><div><span className="step">E</span><div><h2>Experiments</h2><p>Apply transformations and inspect counterfactual results.</p></div></div><button type="button" className="secondary-button" onClick={() => setActiveView('lab')}>Open architecture lab</button></div>
+          {scenarios.length === 0 ? <div className="empty-view"><Activity size={30} /><strong>No experiments yet</strong><span>Create a scenario before running a controlled transformation.</span></div> : <><div className="experiment-grid">{scenarios.map(item => <button type="button" key={item.id} className={`experiment-card ${scenario?.id === item.id ? 'active' : ''}`} onClick={() => setScenario(item)}><span>{item.status}</span><strong>{item.title}</strong><small>{item.id}</small></button>)}</div>{scenario && <div className="experiment-detail"><div><span>ACTIVE EXPERIMENT</span><strong>{scenario.title}</strong><p>{scenario.note}</p></div><div className="transform-actions"><button type="button" className="secondary-button" onClick={() => setActiveView('lab')}>Configure transformation</button><button type="button" className="primary-button" disabled={busy} onClick={compare}>Run comparison</button></div></div>}</>}
+        </section>}
         <footer><span>FORK//FUTURE <b>2.0.0</b></span><span>THE FUTURE IS A BRANCH.</span><span>LOCAL-FIRST · OPEN SOURCE</span></footer>
       </div>
     </section>
