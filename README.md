@@ -130,6 +130,7 @@ Then remove its scenario JSON record from `~/.forkfuture/scenarios/`.
 - Creating a scenario uses `git worktree add --detach` and does not change the original working tree.
 - The Docker Compose example mounts the selected host repository into the local development container. Treat the container as trusted because the Git worktree operation needs repository metadata write access.
 - Do not expose the development API publicly. Hosted mode requires a hardened worker architecture before launch.
+- See [SECURITY.md](./SECURITY.md) for private vulnerability reporting.
 
 ## 2.0 scope
 
@@ -138,6 +139,10 @@ Then remove its scenario JSON record from `~/.forkfuture/scenarios/`.
 - Scenario history and counterfactual comparison.
 - Local evidence-based hypothesis mapping and test/dependency impact discovery. Test suites are not executed automatically.
 - No runtime behavior prediction or automatic architecture rewrite.
+
+## Community
+
+New contributors can start with [CONTRIBUTING.md](./CONTRIBUTING.md). Please follow the [Code of Conduct](./CODE_OF_CONDUCT.md) in project spaces.
 
 ## License
 

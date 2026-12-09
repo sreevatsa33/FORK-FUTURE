@@ -1,0 +1,41 @@
+name: Bug report
+description: Report a reproducible problem with FORK//FUTURE.
+title: "[Bug]: "
+body:
+  - type: markdown
+    attributes:
+      value: "Please remove private repository contents, credentials, tokens, and personal paths from your report."
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened?
+      description: Describe the problem and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: List the steps using a minimal or public repository when possible.
+      placeholder: "1. Run ...\n2. Select ...\n3. Observe ..."
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: FORK//FUTURE version or commit
+      placeholder: "2.0.0 or commit SHA"
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Include OS, Python version, and whether you used the package or development setup.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant error or logs
+      description: Redact secrets and private paths before posting.
