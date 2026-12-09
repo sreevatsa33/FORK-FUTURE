@@ -14,10 +14,12 @@ FORK//FUTURE 2.0 reconstructs a repository's source-file dependency graph, impor
 - Creates a detached Git worktree for an alternate scenario.
 - Compares baseline and alternate snapshots and exports JSON.
 - Imports public GitHub repositories over HTTPS.
+- Maps what-if hypotheses to local file/import evidence and reverse dependency impact.
 - Previews and applies module moves with import rewrites.
 - Lists scenario timelines and reports likely impacted test files.
+- Provides a responsive workspace with architecture search, language filters, file-level dependency inspection and fullscreen graph comparisons.
 
-The scenario worktree is initially an unchanged copy. Transformations are limited to controlled module moves. Dependency resolution is best-effort and language-specific; unresolved imports remain external/unresolved rather than being guessed at internal edges.
+The scenario worktree is initially an unchanged copy. Local what-if analysis reports matching paths/imports and likely dependent files; it does not predict behavior or invent code changes. A move can be proposed when the hypothesis names an exact source and destination path. Transformations are limited to controlled module moves. Dependency resolution is best-effort and language-specific; unresolved imports remain external/unresolved rather than being guessed at internal edges.
 
 ## Requirements
 
@@ -71,6 +73,7 @@ The Docker setup is for local development, not a public multi-tenant deployment.
 
 - `GET /api/health`
 - `POST /api/analyze` with `{ "repo_path": "/absolute/path/to/repo" }`
+- `POST /api/what-if` with `{ "repo_path": "...", "hypothesis": "What if we moved src/auth.py to src/services/auth.py?" }`
 - `POST /api/repositories/import` with `{ "url": "https://github.com/owner/repository", "ref": null }`
 - `GET /api/scenarios?repo_path=...`
 - `POST /api/scenarios` with `{ "repo_path": "...", "title": "...", "decision": "..." }`
@@ -105,7 +108,8 @@ Then remove its scenario JSON record from `~/.forkfuture/scenarios/`.
 - Local-only repository ingestion and scenario storage.
 - Controlled move-module transformations with explicit patch previews.
 - Scenario history and counterfactual comparison.
-- Test-file and dependency impact discovery. Test suites are not executed automatically.
+- Local evidence-based hypothesis mapping and test/dependency impact discovery. Test suites are not executed automatically.
+- No runtime behavior prediction or automatic architecture rewrite.
 
 ## License
 

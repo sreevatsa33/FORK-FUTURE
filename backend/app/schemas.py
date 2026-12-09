@@ -27,3 +27,8 @@ class MoveModuleRequest(BaseModel):
 class ImportRepositoryRequest(BaseModel):
     url: str = Field(min_length=1, max_length=2048)
     ref: str | None = Field(default=None, max_length=256)
+
+
+class WhatIfRequest(BaseModel):
+    repo_path: str = Field(min_length=1, max_length=2048)
+    hypothesis: str = Field(min_length=10, max_length=2000)

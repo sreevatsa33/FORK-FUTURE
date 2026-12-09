@@ -260,6 +260,7 @@ def analyze_repository(repo_path):
             "lines": record["lines"],
             "fan_in": fan_in[node_id],
             "fan_out": fan_out[node_id],
+            "imports": record["imports"],
         })
 
     nodes.sort(key=lambda item: item["id"])

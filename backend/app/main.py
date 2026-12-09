@@ -1,10 +1,11 @@
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from .schemas import AnalyzeRequest, ScenarioRequest, CompareRequest, MoveModuleRequest, ImportRepositoryRequest
+from .schemas import AnalyzeRequest, ScenarioRequest, CompareRequest, MoveModuleRequest, ImportRepositoryRequest, WhatIfRequest
 from .analyzer import analyze_repository
 from .transformations import move_module
 from .git_ops import validate_repo, create_scenario, load_scenario, list_scenarios, import_github_repository, run_git, GitOperationError
+from .what_if import analyze_hypothesis
 
 app = FastAPI(title="FORK//FUTURE API", version="2.0.0")
 
@@ -48,6 +49,15 @@ def analyze(request: AnalyzeRequest):
         result["head"] = run_git(root, "rev-parse", "HEAD")
         result["branch"] = run_git(root, "branch", "--show-current") or "detached"
         return result
+    except (GitOperationError, OSError, ValueError) as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+
+
+@app.post("/api/what-if")
+def what_if(request: WhatIfRequest):
+    try:
+        root = validate_repo(request.repo_path)
+        return analyze_hypothesis(str(root), request.hypothesis)
     except (GitOperationError, OSError, ValueError) as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
 
@@ -162,6 +172,10 @@ def transform_move(scenario_id: str, request: MoveModuleRequest):
 
         scenario["status"] = "transformation-applied"
         scenario["last_transformation"] = result
+        scenario["note"] = (
+            f"Moved {result['moved_from']} to {result['moved_to']}; "
+            f"updated imports in {result['imports_updated']} file(s)."
+        )
         from .config import SCENARIO_DIR
         import json
 
