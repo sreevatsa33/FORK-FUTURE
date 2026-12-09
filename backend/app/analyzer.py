@@ -302,7 +302,7 @@ def analyze_repository(repo_path):
         "edges": edges,
         "metrics": {
             "files": file_count,
-            "internal_dependencies": dependency_count,
+            "internaßl_dependencies": dependency_count,
             "external_imports": external_imports,
             "weakly_connected_components": count_components(node_ids, edges),
             "dependency_density": dependency_density,
